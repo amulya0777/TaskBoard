@@ -29,9 +29,17 @@ cards.MapPost("/", async (CardInput input, CardStore store) =>
     return Results.Created($"/api/cards/{card.Id}", card);
 });
 
+cards.MapPut("/{id:guid}", async (Guid id, CardInput input, CardStore store) =>
+    CardRules.FindProblem(input) is { } problem
+        ? Invalid(problem)
+        : FoundOrNot(await store.Edit(id.ToString("N"), input.Title!.Trim(), input.Label ?? "none", DateOrNull(input))));
+
 app.Run();
 
 static IResult Invalid(string problem) => Results.BadRequest(new { error = problem });
+
+static IResult FoundOrNot(Card? card) =>
+    card is null ? Results.NotFound(new { error = "That card no longer exists." }) : Results.Ok(card);
 
 static List<decimal> OrdersIn(IEnumerable<Card> sorted, string column) =>
     sorted.Where(c => c.Column == column).Select(c => c.Order).ToList();
