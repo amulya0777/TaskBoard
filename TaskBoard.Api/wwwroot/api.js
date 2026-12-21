@@ -6,6 +6,37 @@ export async function loadBoard() {
   return response.json();
 }
 
+export async function addCard(card) {
+  const response = await send("/api/cards", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(card)
+  });
+  return response.json();
+}
+
+export async function editCard(id, card) {
+  const response = await send(`/api/cards/${id}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(card)
+  });
+  return response.json();
+}
+
+export async function moveCard(id, column, index) {
+  const response = await send(`/api/cards/${id}/move`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ column, index })
+  });
+  return response.json();
+}
+
+export async function deleteCard(id) {
+  await send(`/api/cards/${id}`, { method: "DELETE" });
+}
+
 // fetch(), plus a line on the API wire and a readable error when the call fails.
 async function send(path, options) {
   const call = { method: options.method, path, request: options.body, status: "failed", reply: "" };
