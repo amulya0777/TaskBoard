@@ -29,6 +29,44 @@ public class CardStore(IAmazonDynamoDB db)
         ["order"] = Number(card.Order)
     });
 
+    public Task<Card?> Edit(string id, string title, string label, string? dueDate) => Update(id, new()
+    {
+        ["title"] = new(title),
+        ["label"] = new(label),
+        ["dueDate"] = TextOrNull(dueDate)
+    });
+
+    public Task<Card?> Move(string id, string column, decimal order) => Update(id, new()
+    {
+        ["column"] = new(column),
+        ["order"] = Number(order)
+    });
+
+    /// <summary>Changes only the given fields. Returns null when there is no such card.</summary>
+    private async Task<Card?> Update(string id, Dictionary<string, AttributeValue> changes)
+    {
+        try
+        {
+            var result = await db.UpdateItemAsync(new UpdateItemRequest
+            {
+                TableName = Table,
+                Key = new() { ["id"] = new(id) },
+                // without this condition, an update to a deleted card would create it again
+                ConditionExpression = "attribute_exists(id)",
+                // "#name" placeholders because names such as "column" and "order" are reserved words in DynamoDB
+                UpdateExpression = "SET " + string.Join(", ", changes.Keys.Select(k => $"#{k} = :{k}")),
+                ExpressionAttributeNames = changes.Keys.ToDictionary(k => "#" + k, k => k),
+                ExpressionAttributeValues = changes.ToDictionary(c => ":" + c.Key, c => c.Value),
+                ReturnValues = ReturnValue.ALL_NEW
+            });
+            return ToCard(result.Attributes);
+        }
+        catch (ConditionalCheckFailedException)
+        {
+            return null;
+        }
+    }
+
     private static Card ToCard(Dictionary<string, AttributeValue> item) => new(
         item["id"].S, item["title"].S, item["column"].S, item["label"].S, item["dueDate"].S,
         decimal.Parse(item["order"].N, CultureInfo.InvariantCulture));
