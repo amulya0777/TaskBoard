@@ -34,6 +34,15 @@ cards.MapPut("/{id:guid}", async (Guid id, CardInput input, CardStore store) =>
         ? Invalid(problem)
         : FoundOrNot(await store.Edit(id.ToString("N"), input.Title!.Trim(), input.Label ?? "none", DateOrNull(input))));
 
+cards.MapPut("/{id:guid}/move", async (Guid id, MoveInput input, CardStore store) =>
+{
+    if (CardRules.FindProblem(input) is { } problem) return Invalid(problem);
+
+    var others = (await store.GetAll()).Where(c => c.Id != id.ToString("N"));
+    var order = CardRules.OrderAt(OrdersIn(others, input.Column!), input.Index!.Value);
+    return FoundOrNot(await store.Move(id.ToString("N"), input.Column!, order));
+});
+
 app.Run();
 
 static IResult Invalid(string problem) => Results.BadRequest(new { error = problem });
