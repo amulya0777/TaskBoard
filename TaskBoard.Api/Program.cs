@@ -16,4 +16,24 @@ var cards = app.MapGroup("/api/cards");
 
 cards.MapGet("/", (CardStore store) => store.GetAll());
 
+cards.MapPost("/", async (CardInput input, CardStore store) =>
+{
+    if (CardRules.FindProblem(input) is { } problem) return Invalid(problem);
+
+    var all = await store.GetAll();
+    if (all.Count >= CardRules.MaxCards) return Invalid($"The board is full. It holds {CardRules.MaxCards} cards.");
+
+    var order = CardRules.OrderAt(OrdersIn(all, "todo"), int.MaxValue);
+    var card = new Card(Guid.NewGuid().ToString("N"), input.Title!.Trim(), "todo", input.Label ?? "none", DateOrNull(input), order);
+    await store.Add(card);
+    return Results.Created($"/api/cards/{card.Id}", card);
+});
+
 app.Run();
+
+static IResult Invalid(string problem) => Results.BadRequest(new { error = problem });
+
+static List<decimal> OrdersIn(IEnumerable<Card> sorted, string column) =>
+    sorted.Where(c => c.Column == column).Select(c => c.Order).ToList();
+
+static string? DateOrNull(CardInput input) => string.IsNullOrEmpty(input.DueDate) ? null : input.DueDate;
