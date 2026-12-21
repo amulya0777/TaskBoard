@@ -42,6 +42,18 @@ public class CardStore(IAmazonDynamoDB db)
         ["order"] = Number(order)
     });
 
+    /// <summary>Returns false when there is no such card.</summary>
+    public async Task<bool> Delete(string id)
+    {
+        var result = await db.DeleteItemAsync(new DeleteItemRequest
+        {
+            TableName = Table,
+            Key = new() { ["id"] = new(id) },
+            ReturnValues = ReturnValue.ALL_OLD
+        });
+        return result.Attributes is { Count: > 0 };
+    }
+
     /// <summary>Changes only the given fields. Returns null when there is no such card.</summary>
     private async Task<Card?> Update(string id, Dictionary<string, AttributeValue> changes)
     {
