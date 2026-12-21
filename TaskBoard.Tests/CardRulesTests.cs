@@ -34,4 +34,29 @@ public class CardRulesTests
     [InlineData("done", null, false)]
     public void Checks_moves(string? column, int? index, bool valid) =>
         Assert.Equal(valid, CardRules.FindProblem(new MoveInput(column, index)) is null);
+
+    [Fact]
+    public void First_card_in_a_column_gets_zero() => Assert.Equal(0m, CardRules.OrderAt([], 5));
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(99)]
+    public void Card_lands_at_the_requested_place(int index)
+    {
+        decimal[] column = [1m, 2m, 3m];
+        var order = CardRules.OrderAt(column, index);
+        Assert.Equal(Math.Min(index, 3), column.Count(o => o < order));
+        Assert.DoesNotContain(order, column);
+    }
+
+    [Fact]
+    public void Same_gap_can_be_used_many_times()
+    {
+        List<decimal> column = [0m, 1m];
+        for (var i = 0; i < 80; i++) column.Insert(1, CardRules.OrderAt(column, 1));
+        Assert.Equal(column.Distinct().Order(), column);
+    }
 }
