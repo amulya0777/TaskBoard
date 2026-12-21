@@ -43,6 +43,9 @@ cards.MapPut("/{id:guid}/move", async (Guid id, MoveInput input, CardStore store
     return FoundOrNot(await store.Move(id.ToString("N"), input.Column!, order));
 });
 
+cards.MapDelete("/{id:guid}", async (Guid id, CardStore store) =>
+    await store.Delete(id.ToString("N")) ? Results.NoContent() : FoundOrNot(null));
+
 app.Run();
 
 static IResult Invalid(string problem) => Results.BadRequest(new { error = problem });
