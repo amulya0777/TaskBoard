@@ -1,0 +1,35 @@
+// The functions that call the service. Each one makes exactly one API call.
+import { showCall } from "./panel.js";
+
+export async function loadBoard() {
+  const response = await send("/api/cards", { method: "GET" });
+  return response.json();
+}
+
+// fetch(), plus a line on the API wire and a readable error when the call fails.
+async function send(path, options) {
+  const call = { method: options.method, path, request: options.body, status: "failed", reply: "" };
+  const started = performance.now();
+  try {
+    const response = await fetch(path, options);
+    call.status = response.status;
+    call.reply = await response.clone().text();
+    if (!response.ok) throw new Error(explain(response.status, call.reply));
+    return response;
+  } catch (error) {
+    // fetch() itself throws a TypeError when there is no answer at all
+    throw error instanceof TypeError ? new Error("Couldn't reach the service. Check your connection and try again.") : error;
+  } finally {
+    call.ms = Math.round(performance.now() - started);
+    showCall(call);
+  }
+}
+
+function explain(status, reply) {
+  if (status === 429) return "Too many requests. Wait a minute and try again.";
+  try {
+    const { error } = JSON.parse(reply);
+    if (error) return error;
+  } catch { /* the reply was not JSON */ }
+  return `The service had a problem (${status}). Try again.`;
+}
