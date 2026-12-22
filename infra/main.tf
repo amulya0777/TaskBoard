@@ -1,6 +1,6 @@
-# Creates the Coursework Board on AWS: a DynamoDB table and an Elastic Beanstalk environment on one t3.micro.
-# Written for an AWS Academy Learner Lab, which cannot create IAM roles, so it uses the lab's ready-made
-# LabRole and LabInstanceProfile.
+# Creates the Coursework Board on AWS: a DynamoDB table, an Elastic Beanstalk environment on one t3.micro,
+# and an API Gateway HTTP API in front of it for HTTPS. Written for an AWS Academy Learner Lab, which cannot
+# create IAM roles, so it uses the lab's ready-made LabRole and LabInstanceProfile.
 
 terraform {
   required_version = ">= 1.6"
@@ -84,6 +84,48 @@ resource "aws_elastic_beanstalk_environment" "board" {
       value     = setting.value
     }
   }
+}
+
+# API Gateway gives the API an HTTPS address, which the GitHub Pages frontend needs: browsers block an
+# HTTPS page from calling a plain HTTP API. It also answers the browser's CORS checks for that page.
+# (CloudFront would do the HTTPS part too, but the lab does not allow it.)
+resource "aws_apigatewayv2_api" "board" {
+  name          = "coursework-board"
+  protocol_type = "HTTP"
+
+  cors_configuration {
+    allow_origins = ["https://amulya0777.github.io"]
+    allow_methods = ["GET", "POST", "PUT", "DELETE"]
+    allow_headers = ["content-type"]
+    max_age       = 3600
+  }
+}
+
+resource "aws_apigatewayv2_integration" "beanstalk" {
+  api_id             = aws_apigatewayv2_api.board.id
+  integration_type   = "HTTP_PROXY"
+  integration_method = "ANY"
+  integration_uri    = "http://${aws_elastic_beanstalk_environment.board.cname}/{proxy}"
+}
+
+# One route per method the API uses. An ANY route would also pass the browser's OPTIONS check to the app,
+# which answers 405; without one, API Gateway answers that check itself.
+resource "aws_apigatewayv2_route" "api" {
+  for_each  = toset(["GET", "POST", "PUT", "DELETE"])
+  api_id    = aws_apigatewayv2_api.board.id
+  route_key = "${each.key} /{proxy+}"
+  target    = "integrations/${aws_apigatewayv2_integration.beanstalk.id}"
+}
+
+resource "aws_apigatewayv2_stage" "live" {
+  api_id      = aws_apigatewayv2_api.board.id
+  name        = "$default"
+  auto_deploy = true
+}
+
+output "api_url" {
+  description = "HTTPS address of the API, for the GitHub Pages frontend"
+  value       = trimsuffix(aws_apigatewayv2_stage.live.invoke_url, "/")
 }
 
 output "beanstalk_url" {
