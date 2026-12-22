@@ -1,6 +1,6 @@
-# Creates the Coursework Board on AWS: a DynamoDB table, an Elastic Beanstalk environment on one t3.micro,
-# and an API Gateway HTTP API in front of it for HTTPS. Written for an AWS Academy Learner Lab, which cannot
-# create IAM roles, so it uses the lab's ready-made LabRole and LabInstanceProfile.
+# Creates the Coursework Board on AWS: a DynamoDB table, a VPC, an Elastic Beanstalk environment on one
+# t3.micro inside it, and an API Gateway HTTP API in front of it for HTTPS. Written for an AWS Academy
+# Learner Lab, which cannot create IAM roles, so it uses the lab's ready-made LabRole and LabInstanceProfile.
 
 terraform {
   required_version = ">= 1.6"
@@ -117,7 +117,8 @@ resource "aws_elastic_beanstalk_environment" "board" {
   application         = aws_elastic_beanstalk_application.board.name
   solution_stack_name = data.aws_elastic_beanstalk_solution_stack.dotnet.name
   version_label       = aws_elastic_beanstalk_application_version.build.name
-  depends_on          = [aws_dynamodb_table.cards]
+  # The instance needs its internet route before it starts, to download the platform and the app
+  depends_on = [aws_dynamodb_table.cards, aws_route_table_association.public, aws_vpc_endpoint.dynamodb]
 
   dynamic "setting" {
     for_each = {
@@ -127,6 +128,9 @@ resource "aws_elastic_beanstalk_environment" "board" {
       "aws:autoscaling:launchconfiguration/DisableIMDSv1"       = "true" # also makes Beanstalk use a launch template
       "aws:ec2:instances/InstanceTypes"                         = "t3.micro"
       "aws:elasticbeanstalk:application:environment/AWS_REGION" = "us-east-1"
+      "aws:ec2:vpc/VPCId"                                       = aws_vpc.board.id
+      "aws:ec2:vpc/Subnets"                                     = aws_subnet.public.id
+      "aws:ec2:vpc/AssociatePublicIpAddress"                    = "true"
     }
     content {
       namespace = split("/", setting.key)[0]
