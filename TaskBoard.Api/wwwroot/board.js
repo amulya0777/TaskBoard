@@ -8,9 +8,11 @@ const names = { todo: "To do", doing: "Doing", done: "Done" };
 const labels = { research: "Research", build: "Build", write: "Write", test: "Test" };
 const editor = $("editor");
 const form = $("editor-form");
+const dropLine = Object.assign(document.createElement("li"), { className: "drop-line" });
 
 let cards = [];
 let editing = null;   // the card open in the editor, null when adding
+let dragged = null;   // the card being dragged
 
 // Runs one API function, then reloads so the page always shows what the database holds.
 async function run(action, ...values) {
@@ -89,6 +91,47 @@ $("board").addEventListener("click", event => {
   if (action === "edit") return openEditor(card);
   const target = columns[columns.indexOf(card.column) + (action === "forward" ? 1 : -1)];
   run(moveCard, card.id, target, cardsIn(target).length);
+});
+
+// Drag and drop
+$("board").addEventListener("dragstart", event => {
+  const item = event.target.closest(".card");
+  dragged = cards.find(card => card.id === item?.dataset.id) ?? null;
+  if (!dragged) return;
+  event.dataTransfer.effectAllowed = "move";
+  event.dataTransfer.setData("text/plain", dragged.title);
+  item.classList.add("dragging");
+});
+
+// Both events must be accepted, or the browser refuses a drop made right after entering another element.
+for (const type of ["dragenter", "dragover"]) {
+  $("board").addEventListener(type, event => {
+    const list = event.target.closest?.(".column")?.querySelector(".cards");
+    if (!dragged || !list) return;
+    event.preventDefault();
+    const below = [...list.querySelectorAll(".card:not(.dragging)")].find(item => {
+      const box = item.getBoundingClientRect();
+      return event.clientY < box.top + box.height / 2;
+    });
+    list.insertBefore(dropLine, below ?? null);
+  });
+}
+
+$("board").addEventListener("drop", event => {
+  const list = dropLine.parentElement;
+  if (!dragged || !list) return;
+  event.preventDefault();
+  const column = list.closest(".column").dataset.column;
+  const before = [...list.children].slice(0, [...list.children].indexOf(dropLine));
+  const index = before.filter(item => !item.classList.contains("dragging")).length;
+  const unmoved = column === dragged.column && index === cardsIn(column).indexOf(dragged);
+  if (!unmoved) run(moveCard, dragged.id, column, index);
+});
+
+$("board").addEventListener("dragend", () => {
+  dragged = null;
+  dropLine.remove();
+  document.querySelector(".dragging")?.classList.remove("dragging");
 });
 
 // Add, edit and delete

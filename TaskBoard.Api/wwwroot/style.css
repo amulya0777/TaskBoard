@@ -116,10 +116,12 @@ h1 span { font-weight: 400; color: var(--ink-soft); }
   border: 1px solid color-mix(in srgb, var(--tag) 45%, var(--tint));
   border-radius: 8px;
   box-shadow: 0 1px 2px rgb(0 0 0 / .25);
+  cursor: grab;
   animation: deal .3s both ease-out;
   transition: background .15s, border-color .15s;
 }
 .card:hover { background: color-mix(in srgb, #fff 6%, var(--tint)); border-color: color-mix(in srgb, var(--tag) 70%, var(--tint)); }
+.card.dragging { opacity: .35; }
 /* amber or coral blended into navy turns grey, so each label has its own dark shade */
 .card[data-label="research"] { --tag: var(--research); --tint: #1e3d72; --tag-text: #a9cbff; }
 .card[data-label="build"] { --tag: var(--build); --tint: #4a3a16; --tag-text: #f2cb7f; }
@@ -147,6 +149,7 @@ h1 span { font-weight: 400; color: var(--ink-soft); }
 .moves button { width: 32px; height: 28px; border: 0; border-radius: 6px; background: none; color: var(--on-tint); }
 .moves button:hover:enabled { color: var(--ink); background: rgb(255 255 255 / .1); }
 .moves button:disabled { visibility: hidden; }
+.drop-line { pointer-events: none; height: 4px; border-radius: 99px; background: var(--accent); }
 
 /* API wire */
 .wire {
