@@ -1,4 +1,5 @@
 using Amazon.DynamoDBv2;
+using Microsoft.AspNetCore.RateLimiting;
 using TaskBoard.Api;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -6,13 +7,28 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddSingleton<IAmazonDynamoDB>(_ => new AmazonDynamoDBClient());
 builder.Services.AddSingleton<CardStore>();
 builder.Services.AddProblemDetails();
+// The board has no login, so this caps what a stranger can cost: 300 calls a minute for everyone together.
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddFixedWindowLimiter("api", window =>
+    {
+        window.PermitLimit = 300;
+        window.Window = TimeSpan.FromMinutes(1);
+    });
+});
 
 var app = builder.Build();
 app.UseExceptionHandler();
 app.UseDefaultFiles();
-app.UseStaticFiles();
+app.UseStaticFiles(new StaticFileOptions
+{
+    // makes the browser check for a newer page after each deployment
+    OnPrepareResponse = file => file.Context.Response.Headers.CacheControl = "no-cache"
+});
+app.UseRateLimiter();
 
-var cards = app.MapGroup("/api/cards");
+var cards = app.MapGroup("/api/cards").RequireRateLimiting("api");
 
 cards.MapGet("/", (CardStore store) => store.GetAll());
 
