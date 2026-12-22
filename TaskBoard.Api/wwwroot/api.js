@@ -1,6 +1,11 @@
 // The functions that call the service. Each one makes exactly one API call.
 import { showCall } from "./panel.js";
 
+// The service serves this page itself on this PC and on Beanstalk. Anywhere else, such as GitHub Pages,
+// calls go to the service's HTTPS address.
+const sameSite = location.hostname === "localhost" || location.hostname.endsWith(".elasticbeanstalk.com");
+const service = sameSite ? "" : "https://eicfrarc65.execute-api.us-east-1.amazonaws.com";
+
 export async function loadBoard() {
   const response = await send("/api/cards", { method: "GET" });
   return response.json();
@@ -42,7 +47,7 @@ async function send(path, options) {
   const call = { method: options.method, path, request: options.body, status: "failed", reply: "" };
   const started = performance.now();
   try {
-    const response = await fetch(path, options);
+    const response = await fetch(service + path, options);
     call.status = response.status;
     call.reply = await response.clone().text();
     if (!response.ok) throw new Error(explain(response.status, call.reply));
