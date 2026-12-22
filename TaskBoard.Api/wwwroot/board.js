@@ -1,13 +1,16 @@
 // Draws the board and turns clicks and drags into calls from api.js.
-import { loadBoard, moveCard } from "./api.js";
+import { loadBoard, addCard, editCard, moveCard, deleteCard } from "./api.js";
 import { showFunction } from "./panel.js";
 
 const $ = id => document.getElementById(id);
 const columns = ["todo", "doing", "done"];
 const names = { todo: "To do", doing: "Doing", done: "Done" };
 const labels = { research: "Research", build: "Build", write: "Write", test: "Test" };
+const editor = $("editor");
+const form = $("editor-form");
 
 let cards = [];
+let editing = null;   // the card open in the editor, null when adding
 
 // Runs one API function, then reloads so the page always shows what the database holds.
 async function run(action, ...values) {
@@ -83,11 +86,46 @@ $("board").addEventListener("click", event => {
   const action = event.target.dataset.action;
   const card = cards.find(c => c.id === event.target.closest(".card")?.dataset.id);
   if (!action || !card) return;
-  if (action === "edit") return;
+  if (action === "edit") return openEditor(card);
   const target = columns[columns.indexOf(card.column) + (action === "forward" ? 1 : -1)];
   run(moveCard, card.id, target, cardsIn(target).length);
 });
 
+// Add, edit and delete
+function openEditor(card) {
+  editing = card;
+  $("editor-title").textContent = card ? "Edit card" : "Add a card";
+  $("delete-card").hidden = !card;
+  $("editor-problem").textContent = "";
+  form.reset();
+  if (card) {
+    form.elements.title.value = card.title;
+    form.elements.label.value = card.label;
+    form.elements.dueDate.value = card.dueDate ?? "";
+  }
+  editor.showModal();
+}
+
+async function finishEditing(action, ...values) {
+  const buttons = form.querySelectorAll("button");
+  buttons.forEach(button => button.disabled = true);
+  const problem = await run(action, ...values);
+  buttons.forEach(button => button.disabled = false);
+  $("editor-problem").textContent = problem;
+  if (!problem) editor.close();
+}
+
+form.addEventListener("submit", event => {
+  event.preventDefault();
+  const { title, label, dueDate } = form.elements;
+  const card = { title: title.value, label: label.value, dueDate: dueDate.value || null };
+  if (editing) finishEditing(editCard, editing.id, card);
+  else finishEditing(addCard, card);
+});
+
+$("delete-card").addEventListener("click", () => finishEditing(deleteCard, editing.id));
+$("cancel").addEventListener("click", () => editor.close());
+$("new-card").addEventListener("click", () => openEditor(null));
 $("reload").addEventListener("click", () => run(loadBoard));
 
 run(loadBoard);
