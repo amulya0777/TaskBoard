@@ -103,16 +103,19 @@ $("board").addEventListener("dragstart", event => {
   item.classList.add("dragging");
 });
 
-$("board").addEventListener("dragover", event => {
-  const list = event.target.closest?.(".column")?.querySelector(".cards");
-  if (!dragged || !list) return;
-  event.preventDefault();
-  const below = [...list.querySelectorAll(".card:not(.dragging)")].find(item => {
-    const box = item.getBoundingClientRect();
-    return event.clientY < box.top + box.height / 2;
+// Both events must be accepted, or the browser refuses a drop made right after entering another element.
+for (const type of ["dragenter", "dragover"]) {
+  $("board").addEventListener(type, event => {
+    const list = event.target.closest?.(".column")?.querySelector(".cards");
+    if (!dragged || !list) return;
+    event.preventDefault();
+    const below = [...list.querySelectorAll(".card:not(.dragging)")].find(item => {
+      const box = item.getBoundingClientRect();
+      return event.clientY < box.top + box.height / 2;
+    });
+    list.insertBefore(dropLine, below ?? null);
   });
-  list.insertBefore(dropLine, below ?? null);
-});
+}
 
 $("board").addEventListener("drop", event => {
   const list = dropLine.parentElement;
