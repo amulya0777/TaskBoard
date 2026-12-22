@@ -21,7 +21,11 @@ builder.Services.AddRateLimiter(options =>
 var app = builder.Build();
 app.UseExceptionHandler();
 app.UseDefaultFiles();
-app.UseStaticFiles();
+app.UseStaticFiles(new StaticFileOptions
+{
+    // makes the browser check for a newer page after each deployment
+    OnPrepareResponse = file => file.Context.Response.Headers.CacheControl = "no-cache"
+});
 app.UseRateLimiter();
 
 var cards = app.MapGroup("/api/cards").RequireRateLimiting("api");
