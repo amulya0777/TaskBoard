@@ -1,9 +1,13 @@
-# Creates the Coursework Board's DynamoDB table on AWS. Written for an AWS Academy Learner Lab.
+# Creates the Coursework Board on AWS: a DynamoDB table and an Elastic Beanstalk environment on one t3.micro.
+# Written for an AWS Academy Learner Lab, which cannot create IAM roles, so it uses the lab's ready-made
+# LabRole and LabInstanceProfile.
 
 terraform {
   required_version = ">= 1.6"
   required_providers {
-    aws = { source = "hashicorp/aws", version = "~> 6.0" }
+    aws      = { source = "hashicorp/aws", version = "~> 6.0" }
+    archive  = { source = "hashicorp/archive", version = "~> 2.7" }
+    external = { source = "hashicorp/external", version = "~> 2.3" }
   }
 }
 
@@ -21,4 +25,68 @@ resource "aws_dynamodb_table" "cards" {
     name = "id"
     type = "S"
   }
+}
+
+# The app, as published by `dotnet publish TaskBoard.Api -c Release -o site`
+data "archive_file" "site" {
+  type        = "zip"
+  source_dir  = "${path.module}/../site"
+  output_path = "${path.module}/build/task-board.zip"
+}
+
+# Beanstalk's own storage bucket, created on first use. A Terraform-made bucket fails in the lab, which
+# blocks one of the bucket settings Terraform reads back. Needs the AWS CLI.
+data "external" "beanstalk_bucket" {
+  program = ["aws", "elasticbeanstalk", "create-storage-location", "--region", "us-east-1", "--output", "json"]
+}
+
+resource "aws_s3_object" "bundle" {
+  bucket = data.external.beanstalk_bucket.result.S3Bucket
+  key    = "task-board-${data.archive_file.site.output_md5}.zip"
+  source = data.archive_file.site.output_path
+}
+
+resource "aws_elastic_beanstalk_application" "board" {
+  name = "coursework-board"
+}
+
+resource "aws_elastic_beanstalk_application_version" "build" {
+  name        = "build-${substr(data.archive_file.site.output_md5, 0, 8)}"
+  application = aws_elastic_beanstalk_application.board.name
+  bucket      = aws_s3_object.bundle.bucket
+  key         = aws_s3_object.bundle.key
+}
+
+data "aws_elastic_beanstalk_solution_stack" "dotnet" {
+  most_recent = true
+  name_regex  = "^64bit Amazon Linux 2023 v[0-9.]+ running \\.NET 11$"
+}
+
+resource "aws_elastic_beanstalk_environment" "board" {
+  name                = "coursework-board-env"
+  application         = aws_elastic_beanstalk_application.board.name
+  solution_stack_name = data.aws_elastic_beanstalk_solution_stack.dotnet.name
+  version_label       = aws_elastic_beanstalk_application_version.build.name
+  depends_on          = [aws_dynamodb_table.cards]
+
+  dynamic "setting" {
+    for_each = {
+      "aws:elasticbeanstalk:environment/EnvironmentType"        = "SingleInstance" # no load balancer to pay for
+      "aws:elasticbeanstalk:environment/ServiceRole"            = "LabRole"
+      "aws:autoscaling:launchconfiguration/IamInstanceProfile"  = "LabInstanceProfile"
+      "aws:autoscaling:launchconfiguration/DisableIMDSv1"       = "true" # also makes Beanstalk use a launch template
+      "aws:ec2:instances/InstanceTypes"                         = "t3.micro"
+      "aws:elasticbeanstalk:application:environment/AWS_REGION" = "us-east-1"
+    }
+    content {
+      namespace = split("/", setting.key)[0]
+      name      = split("/", setting.key)[1]
+      value     = setting.value
+    }
+  }
+}
+
+output "beanstalk_url" {
+  description = "Plain HTTP address of the Beanstalk environment, which also serves the page"
+  value       = "http://${aws_elastic_beanstalk_environment.board.cname}"
 }
