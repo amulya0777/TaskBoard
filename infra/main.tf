@@ -27,6 +27,56 @@ resource "aws_dynamodb_table" "cards" {
   }
 }
 
+# The service's own network: one public subnet, so the instance is reachable without a load balancer or a
+# NAT gateway, both of which are charged by the hour. VPCs, subnets, route tables and gateway endpoints are free.
+data "aws_availability_zones" "available" {
+  state = "available"
+}
+
+resource "aws_vpc" "board" {
+  cidr_block           = "10.0.0.0/16"
+  enable_dns_support   = true
+  enable_dns_hostnames = true
+  tags                 = { Name = "coursework-board" }
+}
+
+resource "aws_internet_gateway" "board" {
+  vpc_id = aws_vpc.board.id
+  tags   = { Name = "coursework-board" }
+}
+
+resource "aws_subnet" "public" {
+  vpc_id                  = aws_vpc.board.id
+  cidr_block              = "10.0.1.0/24"
+  availability_zone       = data.aws_availability_zones.available.names[0]
+  map_public_ip_on_launch = true
+  tags                    = { Name = "coursework-board-public" }
+}
+
+resource "aws_route_table" "public" {
+  vpc_id = aws_vpc.board.id
+  tags   = { Name = "coursework-board-public" }
+
+  route {
+    cidr_block = "0.0.0.0/0"
+    gateway_id = aws_internet_gateway.board.id
+  }
+}
+
+resource "aws_route_table_association" "public" {
+  subnet_id      = aws_subnet.public.id
+  route_table_id = aws_route_table.public.id
+}
+
+# Sends the app's DynamoDB calls over AWS's own network instead of the internet
+resource "aws_vpc_endpoint" "dynamodb" {
+  vpc_id            = aws_vpc.board.id
+  service_name      = "com.amazonaws.us-east-1.dynamodb"
+  vpc_endpoint_type = "Gateway"
+  route_table_ids   = [aws_route_table.public.id]
+  tags              = { Name = "coursework-board-dynamodb" }
+}
+
 # The app, as published by `dotnet publish TaskBoard.Api -c Release -o site`
 data "archive_file" "site" {
   type        = "zip"
