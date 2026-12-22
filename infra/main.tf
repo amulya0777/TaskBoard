@@ -1,6 +1,6 @@
-# Creates the Coursework Board on AWS: a DynamoDB table, an Elastic Beanstalk environment on one t3.micro,
-# and an API Gateway HTTP API in front of it for HTTPS. Written for an AWS Academy Learner Lab, which cannot
-# create IAM roles, so it uses the lab's ready-made LabRole and LabInstanceProfile.
+# Creates the Coursework Board on AWS: a DynamoDB table, a VPC, an Elastic Beanstalk environment on one
+# t3.micro inside it, and an API Gateway HTTP API in front of it for HTTPS. Written for an AWS Academy
+# Learner Lab, which cannot create IAM roles, so it uses the lab's ready-made LabRole and LabInstanceProfile.
 
 terraform {
   required_version = ">= 1.6"
@@ -25,6 +25,56 @@ resource "aws_dynamodb_table" "cards" {
     name = "id"
     type = "S"
   }
+}
+
+# The service's own network: one public subnet, so the instance is reachable without a load balancer or a
+# NAT gateway, both of which are charged by the hour. VPCs, subnets, route tables and gateway endpoints are free.
+data "aws_availability_zones" "available" {
+  state = "available"
+}
+
+resource "aws_vpc" "board" {
+  cidr_block           = "10.0.0.0/16"
+  enable_dns_support   = true
+  enable_dns_hostnames = true
+  tags                 = { Name = "coursework-board" }
+}
+
+resource "aws_internet_gateway" "board" {
+  vpc_id = aws_vpc.board.id
+  tags   = { Name = "coursework-board" }
+}
+
+resource "aws_subnet" "public" {
+  vpc_id                  = aws_vpc.board.id
+  cidr_block              = "10.0.1.0/24"
+  availability_zone       = data.aws_availability_zones.available.names[0]
+  map_public_ip_on_launch = true
+  tags                    = { Name = "coursework-board-public" }
+}
+
+resource "aws_route_table" "public" {
+  vpc_id = aws_vpc.board.id
+  tags   = { Name = "coursework-board-public" }
+
+  route {
+    cidr_block = "0.0.0.0/0"
+    gateway_id = aws_internet_gateway.board.id
+  }
+}
+
+resource "aws_route_table_association" "public" {
+  subnet_id      = aws_subnet.public.id
+  route_table_id = aws_route_table.public.id
+}
+
+# Sends the app's DynamoDB calls over AWS's own network instead of the internet
+resource "aws_vpc_endpoint" "dynamodb" {
+  vpc_id            = aws_vpc.board.id
+  service_name      = "com.amazonaws.us-east-1.dynamodb"
+  vpc_endpoint_type = "Gateway"
+  route_table_ids   = [aws_route_table.public.id]
+  tags              = { Name = "coursework-board-dynamodb" }
 }
 
 # The app, as published by `dotnet publish TaskBoard.Api -c Release -o site`
@@ -67,7 +117,8 @@ resource "aws_elastic_beanstalk_environment" "board" {
   application         = aws_elastic_beanstalk_application.board.name
   solution_stack_name = data.aws_elastic_beanstalk_solution_stack.dotnet.name
   version_label       = aws_elastic_beanstalk_application_version.build.name
-  depends_on          = [aws_dynamodb_table.cards]
+  # The instance needs its internet route before it starts, to download the platform and the app
+  depends_on = [aws_dynamodb_table.cards, aws_route_table_association.public, aws_vpc_endpoint.dynamodb]
 
   dynamic "setting" {
     for_each = {
@@ -77,6 +128,9 @@ resource "aws_elastic_beanstalk_environment" "board" {
       "aws:autoscaling:launchconfiguration/DisableIMDSv1"       = "true" # also makes Beanstalk use a launch template
       "aws:ec2:instances/InstanceTypes"                         = "t3.micro"
       "aws:elasticbeanstalk:application:environment/AWS_REGION" = "us-east-1"
+      "aws:ec2:vpc/VPCId"                                       = aws_vpc.board.id
+      "aws:ec2:vpc/Subnets"                                     = aws_subnet.public.id
+      "aws:ec2:vpc/AssociatePublicIpAddress"                    = "true"
     }
     content {
       namespace = split("/", setting.key)[0]
